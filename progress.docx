@@ -1,0 +1,68 @@
+The project is a real-time book recommendation system using a hybrid approach: Deep Learning (DL) for candidate generation and a Bayesian Network (BN) for probabilistic re-ranking. Based on the conversation history and code executions, here's a summary of what we've done so far:
+
+Data Preprocessing (data_preprocessing.ipynb): Loaded the original Kaggle dataset (e.g., Goodreads books with ~7k rows, including ISBN, title, description, genre, num_pages, average_rating, etc.). Cleaned data, derived features like age_of_book, read_length_cat (short/medium/long/unknown), popularity_bucket (low/medium/high/very high), and tagged_description. Filtered to ~537 rows for BN-ready data, saved as books_cleaned_bn.csv.
+Sentiment Analysis (sentiment_analysis.ipynb): Used DistilRoBERTa transformer to classify emotions from book descriptions, deriving dominant_emotion (e.g., joy, neutral) and dominant_sentiment (Positive/Neutral/Negative). Updated books_cleaned_bn.csv with these, ensuring no empty values (default "neutral").
+Vector Search (vector_search.ipynb): Generated embeddings using all-MiniLM-L6-v2 transformer on tagged_description, saved as embeddings_by_isbn.pkl. Built FAISS index for cosine similarity search. Generated Top-50 candidates for a sample query ("A book to teach children about nature"), saved as candidates_df.csv with columns like isbn13, title, dl_score, genre, num_pages, popularity_bucket.
+User Interactions (create_user_item_interactions.ipynb): Generated synthetic interactions for 50 users (~538 rows), with columns user_id, isbn13, rating (1-5). Balanced ratings by genre preferences and popularity, saved as user_item_interactions.csv.
+Clustering Preferences (cluster_preferences.ipynb): Aggregated user features from interactions and embeddings (avg_rating, num_books, genre_entropy, 384-dim embeddings). Used KMeans (k=4 from Elbow Method) to cluster users, labeled as GenreFan (44%), DiverseReader (22%), CasualReader (18%), AuthorLoyal (16%). Saved as user_preferences.csv.
+BN Build and Fit (bn_build_and_fit.ipynb): Loaded interactions and preferences, merged to create bn_data.csv (537 rows) with columns Sentiment, UserPreference, Genre_small, Popularity, ReadLength, Recommendation. Balanced and expanded to ~1000 rows with synthetic data. Defined BN structure (6 nodes, 9 edges). Fitted model with BayesianEstimator (BDeu, ESS=50), saved as fitted_bn.pkl and bn_data_balanced.csv.
+
+We've completed the data preparation and BN training stages, with outputs like books_cleaned_bn.csv, candidates_df.csv, user_item_interactions.csv, user_preferences.csv, bn_data_balanced.csv, and fitted_bn.pkl. The system is ready for inference and re-ranking in bn_inference.ipynb, but the CPDs from the current run have issues (e.g., uniform probabilities, invalid states) that need fixing for realism. For the first review, present the workflow and outputs as progress, and discuss balancing and synthetic data as solutions to sparsity. Next: Run inference and finalize for viva.
+STEPS TO DO NEXTBased on the progress in your real-time book recommendation system, as outlined in the conversation history, you’ve completed data preprocessing, sentiment analysis, vector search, user interaction generation, clustering for user preferences, and Bayesian Network (BN) structure setup and fitting. The outputs include books_cleaned_bn.csv, candidates_df.csv, user_item_interactions.csv, user_preferences.csv, bn_data_balanced.csv, and fitted_bn.pkl. However, the Conditional Probability Tables (CPTs, equivalent to CPDs) from the BN fitting step have issues (e.g., uniform probabilities, invalid states like Sentiment=fiction), indicating a need for refinement. Below are the next steps to advance your project for the viva’s first review, focusing on generating correct CPTs, performing inference, and preparing for evaluation. These steps are concise, actionable, and tailored to address the problematic CPTs and complete the system.
+
+Next Steps
+
+Fix CPT Generation in bn_build_and_fit.ipynb:
+
+Why: The current CPTs (from fitted_bn.pkl) have invalid states (e.g., UserPreference=Positive, Sentiment=fiction) and unrealistic uniform probabilities (e.g., 0.125 for Sentiment, 0.5/0.5 for Recommendation), indicating data corruption or incorrect state mapping during synthetic data generation.
+Action:
+
+Verify Data Integrity: Check bn_data_balanced.csv for correct states (e.g., Sentiment: Positive/Neutral/Negative, UserPreference: GenreFan/AuthorLoyal/CasualReader/DiverseReader).
+Correct Synthetic Data Generation: In the script, ensure synthetic data respects node states and conditional dependencies (e.g., higher P(Recommendation=Yes) for Positive, GenreFan). Adjust weights in the product loop to match balanced distributions (e.g., Recommendation: 70% Yes, 30% No).
+Increase ESS: Set equivalent_sample_size=100 in BayesianEstimator for smoother CPTs.
+Output CPTs: Add code to print CPTs after fitting:
+pythonCollapseWrapRunCopyfor cpd in model.get_cpds():
+    print(f"\nCPD for {cpd.variable}:")
+    print(cpd)
+
+Expected Outcome: Realistic CPTs (e.g., P(Recommendation=Yes | Sentiment=Positive, UserPreference=GenreFan) ≈ 0.85).
+
+
+
+
+Run BN Inference in bn_inference.ipynb:
+
+Why: To test the BN’s ability to compute $P(\text{Recommendation=Yes} | \text{evidence})$ for re-ranking candidates, ensuring realistic probabilities (e.g., ~0.6 for evidence {Genre_small=other, Sentiment=Neutral, UserPreference=GenreFan, Popularity=Low, ReadLength=unknown}).
+Action:
+
+Create bn_inference.ipynb to load fitted_bn.pkl and perform inference using VariableElimination.
+Test multiple evidence sets (e.g., vary Sentiment, UserPreference) to validate CPTs.
+Compute final scores: $\text{final} = \text{dl\_score} \times (\alpha \cdot p + (1 - \alpha))$, with $\alpha = 0.7–0.85$.
+Save results (e.g., inference_results.csv) with columns: isbn13, title, dl_score, p_recommendation, final_score.
+Expected Outcome: Probabilities like $P(\text{Recommendation=Yes}) \approx 0.6–0.85$ for realistic evidence, fixing the problematic 0.001.
+
+
+
+
+Integrate DL and BN for Re-ranking:
+
+Why: Combine DL-generated candidates (candidates_df.csv) with BN probabilities to produce final recommendations, ensuring personalization via UserPreference and Sentiment.
+Action:
+
+Merge candidates_df.csv (Top-50 books with dl_score) with BN inference outputs.
+Compute final scores for each candidate, sort, and select Top-10 recommendations.
+Save as final_recommendations.csv with isbn13, title, final_score, etc.
+Expected Outcome: Personalized Top-10 books per user query, balancing semantic similarity (DL) and probabilistic reasoning (BN).
+
+
+
+
+Evaluate Model Performance:
+
+Why: To validate the system’s effectiveness for the viva, using metrics like precision, recall, or user satisfaction.
+Action:
+
+Split user_item_interactions.csv into train/test sets (e.g., 80/20).
+Evaluate Top-N recommendations against test ratings (e.g., precision@10: fraction of recommended books rated ≥4).
+Add user feedback simulation (e.g., synthetic ratings for Top-10 books).
+Expected Outcome: Metrics (e.g., precision@10 > 0.7) showing system effectiveness.
